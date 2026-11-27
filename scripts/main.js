@@ -1,6 +1,7 @@
 (() => {
   const scenes = [...document.querySelectorAll('.scene')];
   const navButtons = [...document.querySelectorAll('[data-scene-index]')];
+  const trackedLinks = [...document.querySelectorAll('[data-openpanel-event]')];
   const treeLine = document.querySelector('#tree-line');
   const partnerLogos = [...document.querySelectorAll('.partners-wall__logo')];
   let treeAnimation;
@@ -20,8 +21,27 @@
   let transitionTimer;
   let previewReturnTimer;
   let touchStartY = null;
+  let transitionSource = 'page_load';
 
   document.documentElement.classList.add('has-motion');
+
+  const track = (eventName, properties = {}) => {
+    if (typeof window.op !== 'function') return;
+
+    window.op('track', eventName, properties);
+  };
+
+  const trackSceneView = (source) => {
+    const scene = scenes[currentIndex];
+    if (!scene) return;
+
+    track('scene_viewed', {
+      scene_id: scene.id,
+      scene_index: currentIndex + 1,
+      scene_label: scene.getAttribute('aria-label') || scene.querySelector('h1, h2')?.textContent?.trim() || scene.id,
+      navigation_source: source,
+    });
+  };
 
   const prepareTree = () => {
     if (!treeLine) return;
@@ -123,10 +143,11 @@
     window.clearTimeout(transitionTimer);
     resetSceneAnimationClasses();
     render();
+    trackSceneView(transitionSource);
     if (scenes[currentIndex]?.id === 'partners') drawTree();
   };
 
-  const startTransition = (targetIndex, fromPreview = false) => {
+  const startTransition = (targetIndex, fromPreview = false, source = 'scroll') => {
     const nextIndex = Math.max(0, Math.min(scenes.length - 1, targetIndex));
 
     if (nextIndex === currentIndex || isTransitioning || isCancellingPreview) return false;
@@ -145,6 +166,7 @@
     }
 
     currentIndex = nextIndex;
+    transitionSource = source;
     isTransitioning = true;
     if (incomingScene.id === 'partners') {
       prepareTree();
@@ -237,7 +259,7 @@
 
     incomingScene.classList.remove('is-preview-entering');
     outgoingScene.classList.remove('is-preview-outgoing');
-    startTransition(targetIndex, true);
+    startTransition(targetIndex, true, 'scroll');
   };
 
   const normaliseWheelDelta = (event) => {
@@ -299,7 +321,7 @@
 
     event.preventDefault();
     discardPreview();
-    startTransition(destination);
+    startTransition(destination, false, 'keyboard');
   });
 
   window.addEventListener('touchstart', (event) => {
@@ -316,13 +338,23 @@
     const distance = touchStartY - event.changedTouches[0].clientY;
     touchStartY = null;
 
-    if (Math.abs(distance) >= 48) startTransition(currentIndex + Math.sign(distance));
+    if (Math.abs(distance) >= 48) startTransition(currentIndex + Math.sign(distance), false, 'swipe');
   }, { passive: true });
 
   navButtons.forEach((button) => {
     button.addEventListener('click', () => {
       discardPreview();
-      startTransition(Number(button.dataset.sceneIndex));
+      startTransition(Number(button.dataset.sceneIndex), false, 'navigation');
+    });
+  });
+
+  trackedLinks.forEach((link) => {
+    link.addEventListener('click', () => {
+      track(link.dataset.openpanelEvent, {
+        link_label: link.getAttribute('aria-label') || link.textContent.trim(),
+        link_destination: link.href,
+        scene_id: link.closest('.scene')?.id || null,
+      });
     });
   });
 
@@ -335,6 +367,7 @@
   });
 
   render();
+  trackSceneView('page_load');
   if (scenes[currentIndex]?.id === 'partners') drawTree();
   if (scenes[currentIndex]?.id === 'partners') scatterPartnerLogos();
 })();
